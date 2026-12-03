@@ -1,0 +1,5 @@
+{
+  "name": "xfw_return",
+  "build": { "libArchive": false },
+  "dependencies": {}
+}

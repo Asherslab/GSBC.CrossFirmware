@@ -1,0 +1,66 @@
+name: release
+
+# Every push to main that touches the firmware builds sleep.bin and wled.bin and publishes them as
+# one GitHub Release; devices check the latest release on every power-up. Version: MAJOR.MINOR from
+# VERSION; PATCH counts up from the last released v<MAJOR>.<MINOR>.N tag. mode.json is read straight
+# from main, so changing it releases nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sleep/**"
+      - "wled/**"
+      - "build-*.sh"
+      - "VERSION"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # need tags
+      - id: v
+        name: Version
+        run: |
+          BASE=$(tr -d '[:space:]' < VERSION)
+          [[ "$BASE" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "VERSION must be MAJOR.MINOR, got '$BASE'"; exit 1; }
+          LAST=$(git tag -l "v$BASE.*" | grep -E "^v${BASE//./\\.}\.[0-9]+$" | sort -V | tail -1 || true)
+          if [ -z "$LAST" ]; then PATCH=0; else PATCH=$(( ${LAST##*.} + 1 )); fi
+          echo "version=$BASE.$PATCH" >> "$GITHUB_OUTPUT"
+          echo "Releasing $BASE.$PATCH (previous: ${LAST:-none})"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('sleep/platformio.ini', 'wled/WLED_VERSION') }}
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0
+      - name: Build sleep firmware
+        env:
+          FW_VERSION: ${{ steps.v.outputs.version }}
+        run: ./build-sleep.sh
+      - name: Build WLED
+        run: ./build-wled.sh
+      - name: Create release (and tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          gh release create "v$VERSION" build/sleep.bin build/wled.bin --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "CrossFirmware $VERSION (WLED $(cat wled/WLED_VERSION))" \
+            --generate-notes --latest

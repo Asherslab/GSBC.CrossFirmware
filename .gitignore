@@ -1,0 +1,8 @@
+.wled-src/
+build/
+sleep/.pio/
+.venv/
+.DS_Store
+.vscode/
+.idea/
+*.log
