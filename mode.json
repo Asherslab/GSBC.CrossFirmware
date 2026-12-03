@@ -1,4 +1,4 @@
 {
-  "mode": "wled",
+  "mode": "sleep",
   "devices": {}
 }
